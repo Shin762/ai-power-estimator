@@ -1,4 +1,5 @@
 import { AREAS, NATIONAL_DC, YEARS, dcAreaShare, type GridAssumptions, type Year } from '../data/grid';
+import { range, type Scenario } from './range';
 
 export interface Mitigation {
   /** Share of DC peak load shifted out of the area peak (load shifting / demand response), 0-1. */
@@ -74,5 +75,31 @@ export function estimateHousehold(input: HouseholdInput, a: GridAssumptions, m: 
     yenPerYear: yenPerMonth * 12,
     areaYenPerYear: gridAnnual + capacityAnnual,
     dcPeakShare: dcKw / (area.peakSenKw[i] * 1e3),
+  };
+}
+
+/**
+ * Grid assumptions for a scenario, derived from the user's central values (assumptions, not sourced):
+ * low: reinforcement cost ×0.5, general share ×0.6, capacity elasticity ×0.5.
+ * high: reinforcement cost ×2, general share ×1.4 (max 1), capacity elasticity ×1.5.
+ */
+export function scaleGridAssumptions(a: GridAssumptions, s: Scenario): GridAssumptions {
+  if (s === 'mid') return a;
+  const lo = s === 'low';
+  return {
+    ...a,
+    gridCostYenPerKw: a.gridCostYenPerKw * (lo ? 0.5 : 2),
+    generalShare: clamp01(a.generalShare * (lo ? 0.6 : 1.4)),
+    capacityElasticity: a.capacityElasticity * (lo ? 0.5 : 1.5),
+  };
+}
+
+export function estimateHouseholdRange(input: HouseholdInput, a: GridAssumptions, m: Mitigation) {
+  const at = (s: Scenario) => estimateHousehold(input, scaleGridAssumptions(a, s), m);
+  return {
+    mid: at('mid'),
+    yenPerMonth: range((s) => at(s).yenPerMonth),
+    yenPerKwh: range((s) => at(s).yenPerKwh),
+    areaYenPerYear: range((s) => at(s).areaYenPerYear),
   };
 }

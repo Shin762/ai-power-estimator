@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Source } from '../data/factors';
+import type { Range } from '../lib/range';
 
 export function NumberField(props: {
   label: string;
@@ -128,4 +129,27 @@ export function fmt(n: number, digits?: number): string {
   if (!Number.isFinite(n)) return '—';
   const d = digits ?? (Math.abs(n) >= 100 ? 0 : Math.abs(n) >= 10 ? 1 : Math.abs(n) >= 1 ? 2 : 3);
   return n.toLocaleString('ja-JP', { minimumFractionDigits: 0, maximumFractionDigits: d });
+}
+
+export function fmtRange(r: Range, digits?: number): string {
+  return `${fmt(r.low, digits)}〜${fmt(r.high, digits)}`;
+}
+
+/** Low–high band with a marker at the central value, on a linear scale from 0 to high. */
+export function RangeBar({ r, unit, digits }: { r: Range; unit: string; digits?: number }) {
+  if (!(r.high > 0)) return null;
+  const pct = (v: number) => `${(v / r.high) * 100}%`;
+  return (
+    <div className="range" aria-label={`低位 ${fmt(r.low, digits)} ${unit}、中位 ${fmt(r.mid, digits)} ${unit}、高位 ${fmt(r.high, digits)} ${unit}`}>
+      <div className="range-track">
+        <div className="range-band" style={{ left: pct(r.low), width: `calc(${pct(r.high)} - ${pct(r.low)})` }} />
+        <div className="range-mid" style={{ left: pct(r.mid) }} />
+      </div>
+      <div className="range-labels">
+        <span>低位 {fmt(r.low, digits)}</span>
+        <span>中位 {fmt(r.mid, digits)}</span>
+        <span>高位 {fmt(r.high, digits)} {unit}</span>
+      </div>
+    </div>
+  );
 }

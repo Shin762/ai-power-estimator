@@ -9,8 +9,13 @@ import {
   type GridAssumptions,
   type Year,
 } from '../data/grid';
-import { NO_MITIGATION, defaultDcKw, estimateHousehold, type Mitigation } from '../lib/household';
-import { NumberField, SelectField, ShareSlider, SourceLink, Stat, fmt } from './ui';
+import { NO_MITIGATION, defaultDcKw, estimateHouseholdRange, scaleGridAssumptions, type Mitigation } from '../lib/household';
+import { mapRange, range } from '../lib/range';
+import { Report, type ReportData } from './Report';
+import { NumberField, RangeBar, SelectField, ShareSlider, SourceLink, Stat, fmt, fmtRange } from './ui';
+
+const gridSummary = (a: GridAssumptions) =>
+  `増強単価 ${fmt(a.gridCostYenPerKw)} 円/kW・一般負担率 ${fmt(a.generalShare * 100, 0)}%・容量価格の弾力性 ${fmt(a.capacityElasticity, 2)}`;
 
 export function HouseholdImpact() {
   const [areaId, setAreaId] = useState('tokyo');
@@ -25,14 +30,47 @@ export function HouseholdImpact() {
   const dcManKw = dcOverrideManKw ?? estimatedManKw;
   const input = { areaId, year, householdKwhPerMonth: householdKwh, dcKw: dcManKw * 1e4 };
 
-  const before = estimateHousehold(input, a, NO_MITIGATION);
-  const after = estimateHousehold(input, a, mitigation);
+  const beforeR = estimateHouseholdRange(input, a, NO_MITIGATION);
+  const afterR = estimateHouseholdRange(input, a, mitigation);
+  const before = beforeR.mid;
+  const after = afterR.mid;
   const saved = before.yenPerMonth - after.yenPerMonth;
+  const savedR = range((s) => (s === 'mid' ? saved : beforeR.yenPerMonth[s] - afterR.yenPerMonth[s]));
+
+  const report: ReportData = {
+    title: 'AI電力試算レポート（家計への影響）',
+    inputs: [
+      ['エリア', area.label],
+      ['対象年度', `${year}年度`],
+      ['世帯の月間使用量', `${fmt(householdKwh)} kWh/月`],
+      ['エリアのデータセンター追加需要', `${fmt(dcManKw, 1)} 万kW${dcOverrideManKw === null ? '（推計値）' : '（入力値）'}`],
+      ['対策シナリオ', `負荷シフト ${fmt(mitigation.loadShift * 100, 0)}%・地方分散 ${fmt(mitigation.distributed * 100, 0)}%`],
+      ['前提（中位）', `${gridSummary(a)}・年経費率 ${fmt(a.annualCostRate * 100, 0)}%・空き容量地点の費用比率 ${fmt(a.welcomeZoneCostRatio, 2)}・ピーク同時率 ${fmt(a.peakCoincidence, 2)}`],
+    ],
+    results: [
+      { label: '家庭の電気代上昇（対策あり・月）', unit: '円', range: afterR.yenPerMonth, digits: 1 },
+      { label: '家庭の電気代上昇（対策あり・年）', unit: '円', range: mapRange(afterR.yenPerMonth, (v) => v * 12), digits: 0 },
+      { label: '家庭の電気代上昇（対策なし・月）', unit: '円', range: beforeR.yenPerMonth, digits: 1 },
+      { label: '対策による抑制（月）', unit: '円', range: savedR, digits: 1 },
+      { label: '単価の上昇（対策あり）', unit: '円/kWh', range: afterR.yenPerKwh, digits: 3 },
+      { label: 'エリア全体の負担（対策あり）', unit: '億円/年', range: mapRange(afterR.areaYenPerYear, (v) => v / 1e8), digits: 1 },
+    ],
+    scenarioNotes: [
+      `低位: ${gridSummary(scaleGridAssumptions(a, 'low'))}（増強単価 0.5倍・一般負担率 0.6倍・弾力性 0.5倍、仮定）。`,
+      `高位: ${gridSummary(scaleGridAssumptions(a, 'high'))}（増強単価 2倍・一般負担率 1.4倍・弾力性 1.5倍、仮定）。`,
+      'データセンター追加需要・世帯の使用量・対策シナリオは入力値をそのまま使い、幅には含めていない。',
+    ],
+    notes: [
+      '卸電力価格の上昇、データセンター以外の要因（資材費・人件費など）は含まない。',
+      '公的な数値がない係数を仮定値で置いた感度分析用の試算で、実際の料金改定額の予測ではない。',
+    ],
+  };
 
   const setAField = (k: keyof GridAssumptions) => (v: number) => setA((x) => ({ ...x, [k]: v }));
 
   return (
-    <section className="panel">
+    <>
+    <section className="panel screen-only">
       <div className="inputs">
         <p className="note">
           データセンターの新増設で増える電力需要が、送配電網の増強費と供給力確保の費用（容量市場）を通じて、家庭の電気料金にどれだけ上乗せされうるかを概算します。
@@ -167,17 +205,20 @@ export function HouseholdImpact() {
       <div className="outputs">
         <p className="headline">
           家庭の電気代 <strong>+{fmt(after.yenPerMonth, 1)} 円/月</strong>
-          <span className="muted">（対策なし +{fmt(before.yenPerMonth, 1)} 円/月）</span>
+          <span className="muted">
+            （幅 {fmtRange(afterR.yenPerMonth, 1)} 円／対策なし +{fmt(before.yenPerMonth, 1)} 円/月）
+          </span>
         </p>
+        <RangeBar r={afterR.yenPerMonth} unit="円/月" digits={1} />
         <CompareBars before={before.yenPerMonth} after={after.yenPerMonth} />
         <div className="stats">
-          <Stat label="対策による抑制" value={fmt(saved, 1)} unit="円/月" sub={`年間 ${fmt(saved * 12, 0)} 円`} />
-          <Stat label="単価の上昇" value={fmt(after.yenPerKwh, 3)} unit="円/kWh" sub={`送配電 ${fmt(after.gridYenPerKwh, 3)} ／ 容量 ${fmt(after.capacityYenPerKwh, 3)}`} />
+          <Stat label="対策による抑制" value={fmt(saved, 1)} unit="円/月" sub={`幅 ${fmtRange(savedR, 1)}／年間 ${fmt(saved * 12, 0)} 円`} />
+          <Stat label="単価の上昇" value={fmt(after.yenPerKwh, 3)} unit="円/kWh" sub={`幅 ${fmtRange(afterR.yenPerKwh, 3)}／送配電 ${fmt(after.gridYenPerKwh, 3)}・容量 ${fmt(after.capacityYenPerKwh, 3)}`} />
           <Stat
             label="エリア全体の負担"
             value={fmt(after.areaYenPerYear / 1e8, 1)}
             unit="億円/年"
-            sub={`対策なし ${fmt(before.areaYenPerYear / 1e8, 1)} 億円/年`}
+            sub={`幅 ${fmtRange(mapRange(afterR.areaYenPerYear, (v) => v / 1e8), 1)}／対策なし ${fmt(before.areaYenPerYear / 1e8, 1)}`}
           />
           <Stat
             label="ピーク需要に占める割合"
@@ -194,8 +235,13 @@ export function HouseholdImpact() {
           卸電力価格の上昇、データセンター以外の要因（資材費・人件費など）は含みません。2026年11月からの託送料金改定（8社で5年間 約8,845億円の増収申請）は主に資材費・労務費の上昇によるもので、この試算の「データセンター由来の分」とは別物です。参照:{' '}
           <SourceLink source={GRID_SOURCES.takusou} />
         </p>
+        <p className="note">
+          幅: 低位は {gridSummary(scaleGridAssumptions(a, 'low'))}、高位は {gridSummary(scaleGridAssumptions(a, 'high'))} として計算（前提値に対する倍率は仮定）。
+        </p>
       </div>
     </section>
+    <Report data={report} />
+    </>
   );
 }
 

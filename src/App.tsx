@@ -15,12 +15,17 @@ export default function App() {
 
   return (
     <main className="app">
-      <header>
-        <h1>AI電力試算</h1>
-        <p className="lead">AIの利用量から、推論にかかる電力量・CO₂排出量・電気代換算を概算します。データセンターの需要増が家庭の電気代に与える影響も試算できます。</p>
+      <header className="app-header">
+        <div className="title-row">
+          <h1>AI電力試算</h1>
+          <button type="button" className="print-btn screen-only" onClick={() => window.print()}>
+            PDFレポート出力
+          </button>
+        </div>
+        <p className="lead screen-only">AIの利用量から、推論にかかる電力量・CO₂排出量・電気代換算を概算します。データセンターの需要増が家庭の電気代に与える影響も試算できます。</p>
       </header>
 
-      <nav className="tabs" role="tablist">
+      <nav className="tabs screen-only" role="tablist">
         <button role="tab" aria-selected={tab === 'chat'} className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}>
           個人のチャット利用
         </button>
@@ -37,7 +42,7 @@ export default function App() {
       {tab === 'household' && <HouseholdImpact />}
 
       {tab !== 'household' && (
-        <section className="panel common">
+        <section className="panel common screen-only">
           <h2>換算係数</h2>
           <div className="grid">
             <NumberField
@@ -74,6 +79,7 @@ export default function App() {
           <li>対象は推論（利用時）の電力のみ。モデルの学習、端末・通信ネットワーク、データ保存の電力は含みません。</li>
           <li>公表値は各社の自己申告または外部推計で、算定範囲が揃っていません。桁感をつかむための概算として使ってください。</li>
           <li>LED電球 8W・スマートフォン充電 15Wh/回 は比較用の仮定値です。</li>
+          <li>結果の幅（低位〜高位）は、不確かな係数を出典の範囲または仮定の倍率で振った場合の目安で、統計的な信頼区間ではありません。</li>
           <li>「家計への影響」は、公的な数値がない係数を仮定値で置いた感度分析用の試算です。実際の料金改定額の予測ではありません。</li>
         </ul>
         <h2>出典</h2>
